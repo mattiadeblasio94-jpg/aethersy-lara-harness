@@ -1,0 +1,4 @@
+// Lara Harness — client Android: apre il web UI di un Lara Harness in rete.
+plugins {
+    id "com.android.application" version "8.4.0" apply false
+}

@@ -1,0 +1,177 @@
+name: Lara Harness
+
+# Costruisce le versioni di Lara Harness per Windows, Linux, macOS e Android e
+# le allega a una release GitHub. La piattaforma le serve poi da
+# /api/scarica/lara-harness/<piattaforma>. Niente viene compilato sul dispositivo
+# dell'utente: si scarica soltanto.
+
+on:
+  workflow_dispatch:
+    inputs:
+      versione:
+        description: "Versione di Lara Harness (es. 0.1.0)"
+        required: true
+        default: "0.1.0"
+      harness:
+        description: "Versione di @deepseek-ai/dsh da impacchettare"
+        required: false
+        default: "0.2.2-rc.1"
+  push:
+    tags:
+      - "lara-harness-v*"
+
+permissions:
+  contents: write
+
+env:
+  DSH_VERSION: ${{ inputs.harness || '0.2.2-rc.1' }}
+  NODE_VERSION: "24.11.1"
+
+jobs:
+  desktop:
+    name: Pacchetti ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux,   arch: x64 }
+          - { os: linux,   arch: arm64 }
+          - { os: windows, arch: x64 }
+          - { os: macos,   arch: arm64 }
+          - { os: macos,   arch: x64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Installo zip
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zip
+
+      - name: Versione
+        id: v
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            V="${GITHUB_REF_NAME#lara-harness-v}"
+          else
+            V="${{ inputs.versione }}"
+          fi
+          echo "versione=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Costruisco
+        env:
+          LARA_VERSION: ${{ steps.v.outputs.versione }}
+          DSH_VERSION: ${{ env.DSH_VERSION }}
+          NODE_VERSION: ${{ env.NODE_VERSION }}
+          OUT_DIR: ${{ github.workspace }}/out
+        run: |
+          chmod +x apps/lara-harness/build/build.sh
+          apps/lara-harness/build/build.sh "${{ matrix.os }}" "${{ matrix.arch }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lara-harness-${{ matrix.os }}-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+
+  # Prova vera: estrae il pacchetto Linux e avvia il launcher (--info non tocca la rete).
+  smoke:
+    name: Prova il pacchetto Linux
+    needs: desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lara-harness-linux-x64
+          path: out
+          merge-multiple: true
+
+      - name: Estraggo e provo
+        run: |
+          set -eu
+          TGZ=$(ls out/*.tar.gz | head -1)
+          tar xzf "$TGZ" -C .
+          DIR=$(ls -d lara-harness-*-linux-x64 | head -1)
+          "./$DIR/node" "./$DIR/bin/lara.js" --info
+          # Il launcher deve dire che l'harness c'è e che i dati vanno in ~/.lara-harness
+          "./$DIR/node" "./$DIR/bin/lara.js" --info | grep -q "harness:"
+
+  android:
+    name: APK Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build APK
+        working-directory: apps/lara-harness/android
+        run: gradle --no-daemon assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lara-harness-android
+          path: apps/lara-harness/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: [desktop, android, smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Raccolgo e rinomino
+        run: |
+          set -eu
+          mkdir -p finale
+          find dist -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.deb' \) -exec cp {} finale/ \;
+          APK=$(find dist -type f -name '*.apk' | head -1 || true)
+          [ -n "$APK" ] && cp "$APK" finale/lara-harness-android.apk || true
+          (cd finale && sha256sum * > SHA256SUMS.txt)
+          ls -lh finale
+
+      - name: Versione
+        id: v
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            V="${GITHUB_REF_NAME#lara-harness-v}"
+          else
+            V="${{ inputs.versione }}"
+          fi
+          echo "versione=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Allego alla release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: lara-harness-v${{ steps.v.outputs.versione }}
+          name: Lara Harness ${{ steps.v.outputs.versione }}
+          body: |
+            Lara Harness ${{ steps.v.outputs.versione }} — basata su DeepSeek Harness ${{ env.DSH_VERSION }} (MIT).
+
+            | Sistema | File |
+            |---|---|
+            | Linux x64 | `lara-harness-*-linux-x64.tar.gz` / `.deb` |
+            | Linux arm64 | `lara-harness-*-linux-arm64.tar.gz` / `.deb` |
+            | Windows x64 | `lara-harness-*-windows-x64.zip` |
+            | macOS arm64 | `lara-harness-*-macos-arm64.tar.gz` |
+            | macOS x64 | `lara-harness-*-macos-x64.tar.gz` |
+            | Android | `lara-harness-android.apk` |
+
+            Scaricabili anche dalla piattaforma: https://platform.aethersy.online/harness
+          files: finale/*
+          fail_on_unmatched_files: false

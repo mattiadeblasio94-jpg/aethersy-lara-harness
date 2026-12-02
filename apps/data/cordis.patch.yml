@@ -1,0 +1,11 @@
+# Lara Harness — strato di patch di prodotto.
+#
+# Il harness compone i plugin cosi': bundle del profilo -> questo file -> patch
+# dell'utente. Qui vanno SOLO i default di prodotto (non le preferenze della
+# persona, che stanno nel suo profilo). Per ora è vuoto: il launcher NON lo passa
+# a `dsh`, quindi non può rompere l'avvio. Si attiva quando servono default veri.
+#
+# Esempio futuro:
+#   plugins:
+#     "@deepseek-ai/dsh-agent-default-model":
+#       model: "<modello scelto per Lara>"

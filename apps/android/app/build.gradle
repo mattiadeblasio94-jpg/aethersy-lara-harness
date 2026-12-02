@@ -1,0 +1,28 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "ai.aethersy.lara"
+    compileSdk 34
+    defaultConfig {
+        applicationId "ai.aethersy.lara"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "0.1.0"
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Allinea le versioni di Kotlin stdlib: senza BOM le dipendenze transitive
+    // trascinano kotlin-stdlib-jdk7/jdk8 1.6.x e la build fallisce per classi duplicate.
+    implementation platform("org.jetbrains.kotlin:kotlin-bom:1.9.24")
+    implementation "androidx.appcompat:appcompat:1.7.0"
+    implementation "androidx.webkit:webkit:1.11.0"
+}
