@@ -164,6 +164,37 @@ function tunnel(cfg, porta, info, statoAvvio) {
   return { avvio: (suffisso) => manda({ t: "avvio", avvio: suffisso }) };
 }
 
+/**
+ * Scrive la patch che aggiunge il provider «aethersy» (modelli della piattaforma) e, se la persona
+ * non ha scelto un altro modello predefinito nelle impostazioni, lo rende il modello di Lara.
+ * La chiave non finisce nel file: il harness la legge da AETHERSY_API_KEY.
+ */
+function scriviPatchAethersy(dataDir, cfg) {
+  if (!cfg?.chiave) return null;
+  let sceltaUtente = false;
+  try { sceltaUtente = /agent-default-model/.test(fs.readFileSync(path.join(dataDir, "profiles", "web", "cordis.patch.yml"), "utf8")); } catch { /* primo avvio */ }
+  const righe = [
+    "# Scritto da Lara Harness a ogni avvio: collega il harness ai modelli di Aethersy.",
+    "# Non modificarlo: per scegliere un altro modello usa Impostazioni → Modelli.",
+    "- id: llm-pi-ai",
+    "  config:",
+    "    providers:",
+    "      aethersy:",
+    "        displayName: Aethersy (Lara)",
+    "        apiKeyEnv: AETHERSY_API_KEY",
+    "        api: openai-completions",
+    `        baseURL: ${AETHERSY}/api/v1`,
+    "        models:",
+    "          - id: aethersy",
+    "            name: Lara · automatico",
+    "            contextWindow: 128000",
+    "            maxTokens: 8192",
+  ];
+  if (!sceltaUtente) righe.push("- id: agent-default-model", "  config:", "    provider: aethersy", "    model: aethersy");
+  const file = path.join(dataDir, "aethersy.patch.yml");
+  try { fs.writeFileSync(file, `${righe.join("\n")}\n`); return file; } catch { return null; }
+}
+
 function portaLibera(da) {
   return new Promise((ok) => {
     const s = net.createServer();
@@ -229,11 +260,16 @@ async function main() {
     // Nome visibile nei log del harness.
     DSH_PRODUCT_NAME: "Lara Harness",
   };
+  // Il cervello: senza questo il harness partiva sul modello DeepSeek ufficiale e chiedeva una chiave
+  // DeepSeek, quindi Lara non rispondeva. Collegato all'account, usa i modelli di Aethersy
+  // (/api/v1, compatibile OpenAI) con la chiave di questo computer: niente chiavi da inserire.
+  const patchAethersy = cfg ? scriviPatchAethersy(dataDir, cfg) : null;
+  if (patchAethersy) env.AETHERSY_API_KEY = cfg.chiave;
 
   console.log(`Lara Harness ${info.versione} — avvio dell'interfaccia web…`);
   console.log(`Dati in ${dataDir}`);
 
-  const args = [DSH_BIN, "--profile", "web", "--no-open", "--port", String(porta), ...pass];
+  const args = [DSH_BIN, "--profile", "web", ...(patchAethersy ? ["--patch", patchAethersy] : []), "--no-open", "--port", String(porta), ...pass];
   const pubblico = cfg ? `${AETHERSY}/api/harness/vista/${cfg.id}/` : "";
   if (cfg) args.push("--public-url", pubblico, "--trusted-host", new URL(AETHERSY).host);
 
