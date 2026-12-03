@@ -45,10 +45,21 @@ Gli archivi finiscono in `console/downloads/lara-harness/`, serviti dalla piatta
 su `/api/scarica/lara-harness/<piattaforma>`. Il workflow `.github/workflows/lara-harness.yml`
 li costruisce e li allega alla release GitHub.
 
+## Collegamento all'account Aethersy (niente indirizzi IP)
+
+Al primo avvio `lara` mostra un codice e apre `platform.aethersy.online/dispositivi?codice=…`:
+si fa l'accesso (Google, GitHub o email) e si preme «Collega». La chiave del dispositivo resta in
+`~/.lara-harness/aethersy.json` (permessi 600). Da quel momento il launcher apre un tunnel verso
+la piattaforma e il harness si usa anche da **Aethersy → Lara Harness** (`/harness`), dal telefono
+e dall'app Android, finché il computer è acceso. `lara --offline` lo usa solo in locale,
+`lara --ricollega` rifà il collegamento. Lato piattaforma: `console/server/src/platform/harness-ponte.js`
+(il harness gira con `--public-url …/api/harness/vista/<id>/` dietro il ponte che toglie il prefisso).
+
 ## Android
 
-`android/` è il client leggero: apre il web UI di un Lara Harness in rete (il tuo
-computer o un server). L'APK lo compila la CI con l'Android SDK del runner.
+`android/` apre direttamente `platform.aethersy.online/harness` con il TUO account: accesso con
+email, Google o GitHub (i login social passano dal browser e tornano con `laraharness://`).
+L'APK lo compila la CI con l'Android SDK del runner.
 
 ## Licenza
 
